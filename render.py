@@ -4,12 +4,15 @@ up Thursday 3 December 2026 world news. Pure Pillow, deterministic output.
 
 Run:  python3 render.py   ->   writes entry.png (1024x1024, < 1 MiB).
 
-Layout: masthead, three lead stories with drawn scenes, six scene tiles,
-ten region columns with one-line stories, a day timeline and a sources line.
-39 stories across 10 regions. Every date on the page was checked against
-reporting of 3 Dec 2026; the two items first reported on an earlier day
-(the Mauritania boat, 1 Dec; the UN Lebanon report, 2 Dec) carry their
-own dates on the page.
+Layout: masthead, numbers bar, three lead stories with drawn scenes and
+source badges, six scene tiles with source badges, ten region columns
+with one-line stories, a world map with pins beside a day timeline, a
+date-check strip and a sources line. 39 stories across 10 regions.
+Every date on the page was checked against reporting of 3 Dec 2026;
+the two items first reported on an earlier day (the Mauritania boat,
+1 Dec; the UN Lebanon report, 2 Dec) carry their own dates on the
+page, and the date-check strip names what was left out for not being
+3 December.
 """
 
 import os
@@ -45,6 +48,14 @@ F_REG = font("DejaVuSans-Bold.ttf", 13)
 F_ITEM = font("DejaVuSans.ttf", 12)
 F_TIME = font("DejaVuSans-Bold.ttf", 11)
 F_FOOT = font("DejaVuSans.ttf", 10)
+F_NUM = font("DejaVuSerif-Bold.ttf", 26)
+F_NUMLBL = font("DejaVuSans.ttf", 10)
+F_BADGE = font("DejaVuSans-Bold.ttf", 9)
+F_MAPLBL = font("DejaVuSans-Bold.ttf", 10)
+
+GREEN = (36, 110, 60)
+BLUE = (28, 80, 140)
+AMBER = (150, 100, 10)
 
 REGION_COLORS = [
     (28, 52, 88), (120, 30, 30), (36, 82, 46), (112, 66, 18),
@@ -248,6 +259,8 @@ LEADS = [
                 "after the all-clear; 31 hurt. Third straight day of "
                 "strikes on the capital \u2014 24 were killed across "
                 "Ukraine on Wednesday.",
+        "src": "BBC  \u2022  REUTERS",
+        "badge": "CONFIRMED",
     },
     {
         "kicker": "LEAD  \u2022  EAST ASIA",
@@ -256,6 +269,8 @@ LEADS = [
         "body": "Kim Jong Un ends a three-day state visit: tea with Xi in "
                 "Beijing, then Tianjin port and a night cruise. The "
                 "readouts say nothing about denuclearisation.",
+        "src": "YONHAP  \u2022  BBC",
+        "badge": "CONFIRMED",
     },
     {
         "kicker": "LEAD  \u2022  CLIMATE",
@@ -265,23 +280,58 @@ LEADS = [
                 "pre-industrial levels \u2014 the first month ever past "
                 "2\u00b0C, and the hottest month on record. 15 days topped "
                 "2\u00b0C.",
+        "src": "AFP  \u2022  COPERNICUS",
+        "badge": "REPORTED",
     },
 ]
 
 TILES = [
     ("SPACE", scene_clipper,
-     "Clipper slingshots past Earth, 3,200 km up"),
+     "Clipper slingshots past Earth, 3,200 km up",
+     "NASA JPL", "FORECAST"),
     ("NEPAL", scene_nepal,
-     "Nepal declares 3,915 flood missing dead"),
+     "Nepal declares 3,915 flood missing dead",
+     "CNN  \u2022  AP", "CONFIRMED"),
     ("RIYADH", scene_riyadh,
-     "Houthi missile debris hits Riyadh tower; 4 hurt"),
+     "Houthi missile debris hits Riyadh tower; 4 hurt",
+     "ARAB NEWS", "CONFIRMED"),
     ("INDIA", scene_india,
-     "India votes 850-seat house; 1/3 for women"),
+     "India votes 850-seat house; 1/3 for women",
+     "THE HINDU", "CONFIRMED"),
     ("MAURITANIA \u2022 1 DEC", scene_boat,
-     "Boat capsizes off Mauritania; 224 dead"),
+     "Boat capsizes off Mauritania; 224 dead",
+     "BBC  \u2022  IOM", "REPORTED"),
     ("ETHIOPIA", scene_vote,
-     "Ethiopia votes to go presidential"),
+     "Ethiopia votes to go presidential",
+     "REUTERS", "OFFICIAL"),
 ]
+
+# Big numbers for the numbers bar (all from the stories above).
+# Labels kept short: one line each in a ~120px column.
+NUMBERS = [
+    ("5", "killed in Kyiv mall"),
+    ("2.05\u00b0C", "November warming"),
+    ("550\u2192850", "India house seats"),
+    ("181,000", "US jobless claims"),
+    ("3,915", "Nepal flood missing"),
+    ("224", "dead off Mauritania"),
+]
+
+# Map pins: (story number, lon, lat, label). Equirectangular world map.
+MAP_PINS = [
+    (1, 30.5, 50.4, "Kyiv"),
+    (2, 116.4, 39.9, "Beijing"),
+    (3, -30.0, 15.0, "Clipper"),
+    (4, 84.1, 28.4, "Nepal"),
+    (5, 46.7, 24.7, "Riyadh"),
+    (6, 77.2, 28.6, "Delhi"),
+    (7, -16.0, 18.0, "Mauritania"),
+    (8, 38.7, 9.0, "Addis Ababa"),
+]
+
+DATE_CHECK = ("DATE CHECK \u2014 NOT 3 DECEMBER, LEFT OUT:  Mauritania boat "
+              "capsized 1 Dec  \u2022  UN Lebanon report 2 Dec  \u2022  China "
+              "orbital weapon test late Oct")
 
 # (region, [one-line stories])
 REGIONS = [
@@ -348,6 +398,96 @@ TIMELINE = [
 TITLE = ("Thursday 3 December 2026: 39 stories, 10 regions \u2014 Kyiv mall "
          "hit again, Kim leaves China, the planet passes 2\u00b0C")
 
+def draw_badge(d, x, y, label):
+    """Small status pill: CONFIRMED green, REPORTED blue, OFFICIAL navy,
+    FORECAST amber. Returns the width used."""
+    fill = {"CONFIRMED": GREEN, "REPORTED": BLUE, "OFFICIAL": NAVY,
+            "FORECAST": AMBER}.get(label, MUTED)
+    w = d.textlength(label, font=F_BADGE) + 12
+    d.rounded_rectangle([x, y, x + w, y + 14], radius=3, fill=fill)
+    d.text((x + 6, y + 2), label, font=F_BADGE, fill=(250, 247, 240))
+    return w
+
+
+def draw_numbers_bar(d, y):
+    d.rectangle([24, y, 1000, y + 44], fill=NAVY)
+    d.text((36, y + 4), "THURSDAY", font=F_KICK, fill=(250, 200, 90))
+    d.text((36, y + 20), "IN NUMBERS", font=F_KICK, fill=(250, 247, 240))
+    col_w = (1000 - 24 - 150) / len(NUMBERS)
+    for i, (num, lbl) in enumerate(NUMBERS):
+        x = 24 + 150 + i * col_w
+        if i:
+            d.line([x - 8, y + 6, x - 8, y + 38], fill=(90, 110, 140),
+                   width=1)
+        d.text((x, y + 3), num, font=F_NUM, fill=(250, 247, 240))
+        lines = wrap(d, lbl, F_NUMLBL, col_w - 12)
+        text_block(d, x, y + 30, lines[:1], F_NUMLBL,
+                   (200, 205, 215), 12)
+    return y + 44
+
+
+def draw_map(d, x, y, w, h):
+    """Simplified equirectangular world map with numbered story pins."""
+    d.rounded_rectangle([x, y, x + w, y + h], radius=4, fill=(232, 228,
+                         214), outline=HAIR, width=1)
+    d.text((x + 8, y + 5), "THE DAY ON THE MAP", font=F_MAPLBL, fill=NAVY)
+    d.text((x + w - 8 - d.textlength("PINS 1\u20138", font=F_MAPLBL),
+            y + 5), "PINS 1\u20138", font=F_MAPLBL, fill=MUTED)
+    mx, my, mw, mh = x + 6, y + 22, w - 12, h - 28
+    d.rectangle([mx, my, mx + mw, my + mh], fill=(205, 220, 232))
+    # rough continent blobs (equirectangular lon/lat -> map px)
+    def pt(lon, lat):
+        return (mx + (lon + 170) / 360 * mw,
+                my + (72 - lat) / 112 * mh)
+    land = (196, 188, 160)
+    # North America
+    d.polygon([pt(-168, 66), pt(-140, 70), pt(-120, 72), pt(-95, 70),
+               pt(-80, 62), pt(-75, 45), pt(-85, 30), pt(-97, 26),
+               pt(-105, 22), pt(-117, 33), pt(-125, 40), pt(-125, 49),
+               pt(-145, 60), pt(-168, 66)], fill=land)
+    # Greenland
+    d.polygon([pt(-58, 64), pt(-45, 70), pt(-30, 70), pt(-22, 76),
+               pt(-45, 78), pt(-58, 72)], fill=land)
+    # South America
+    d.polygon([pt(-80, 9), pt(-60, 5), pt(-50, 0), pt(-40, -10),
+               pt(-48, -25), pt(-58, -35), pt(-65, -45), pt(-70, -55),
+               pt(-73, -40), pt(-75, -20), pt(-80, -5), pt(-80, 9)],
+              fill=land)
+    # Europe
+    d.polygon([pt(-10, 36), pt(0, 43), pt(-2, 50), pt(5, 58), pt(10, 60),
+               pt(18, 56), pt(24, 60), pt(30, 70), pt(40, 68), pt(35, 55),
+               pt(28, 45), pt(22, 40), pt(12, 38), pt(0, 36), pt(-10, 36)],
+              fill=land)
+    # Africa
+    d.polygon([pt(-17, 15), pt(-10, 30), pt(10, 37), pt(32, 31), pt(43, 12),
+               pt(51, 10), pt(48, -5), pt(40, -15), pt(35, -28), pt(20, -35),
+               pt(15, -25), pt(12, -10), pt(9, 4), pt(-8, 5), pt(-17, 15)],
+              fill=land)
+    # Asia
+    d.polygon([pt(40, 68), pt(60, 70), pt(90, 75), pt(120, 73), pt(150, 70),
+               pt(170, 66), pt(160, 60), pt(140, 45), pt(130, 35),
+               pt(120, 30), pt(105, 20), pt(100, 10), pt(95, 15),
+               pt(85, 20), pt(75, 25), pt(65, 25), pt(55, 27), pt(45, 30),
+               pt(40, 40), pt(35, 45), pt(40, 55), pt(40, 68)], fill=land)
+    # Australia
+    d.polygon([pt(113, -22), pt(125, -15), pt(135, -12), pt(142, -11),
+               pt(150, -20), pt(153, -28), pt(147, -38), pt(140, -38),
+               pt(130, -32), pt(122, -34), pt(115, -32), pt(113, -22)],
+              fill=land)
+    for num, lon, lat, _lbl in MAP_PINS:
+        px, py = pt(lon, lat)
+        d.ellipse([px - 6, py - 6, px + 6, py + 6], fill=RED)
+        d.text((px - 3 if num < 10 else px - 6, py - 5), str(num),
+               font=F_BADGE, fill=(250, 247, 240))
+
+
+def draw_date_strip(d, y):
+    d.rectangle([24, y, 1000, y + 22], fill=(232, 220, 214))
+    lines = wrap(d, DATE_CHECK, F_FOOT, 1000 - 48)
+    text_block(d, 32, y + 5, lines[:1], F_FOOT, (120, 40, 40), 12)
+    return y + 22
+
+
 # ------------------------------------------------------------------ page
 
 def draw_masthead(d):
@@ -366,39 +506,48 @@ def draw_masthead(d):
     d.rectangle([24, 108, 1000, 111], fill=RED)
 
 
-def draw_leads(d):
-    y0, card_w, gap = 122, 320, 16
+def draw_leads(d, y0):
+    card_w, gap, card_h = 320, 16, 252
     for i, lead in enumerate(LEADS):
         x = 24 + i * (card_w + gap)
-        d.rounded_rectangle([x, y0, x + card_w, y0 + 250], radius=4,
+        d.rounded_rectangle([x, y0, x + card_w, y0 + card_h], radius=4,
                             fill=CARD, outline=HAIR, width=1)
-        lead["scene"](d, x + 1, y0 + 1, card_w - 2, 116)
-        y = y0 + 126
+        lead["scene"](d, x + 1, y0 + 1, card_w - 2, 84)
+        y = y0 + 92
         d.text((x + 12, y), lead["kicker"], font=F_KICK, fill=RED)
         y += 18
         lines = wrap(d, lead["headline"], F_HEAD, card_w - 24)
         y = text_block(d, x + 12, y, lines[:2], F_HEAD, INK, 26)
         y += 4
         blines = wrap(d, lead["body"], F_BODY, card_w - 24)
-        text_block(d, x + 12, y, blines[:4], F_BODY, (60, 58, 52), 16)
+        text_block(d, x + 12, y, blines[:4], F_BODY, (60, 58, 52), 15)
+        by = y0 + card_h - 20
+        d.text((x + 12, by + 2), lead["src"], font=F_FOOT, fill=MUTED)
+        bw = d.textlength(lead["badge"], font=F_BADGE) + 12
+        draw_badge(d, x + card_w - 12 - bw, by, lead["badge"])
+    return y0 + card_h
 
 
-def draw_tiles(d):
-    y0, tw, th = 386, 160, 132
+def draw_tiles(d, y0):
+    tw, th = 160, 132
     total_gap = 1024 - 48 - 6 * tw
     gap = total_gap / 5
-    for i, (kicker, scene, caption) in enumerate(TILES):
+    for i, (kicker, scene, caption, src, badge) in enumerate(TILES):
         x = int(24 + i * (tw + gap))
         d.rounded_rectangle([x, y0, x + tw, y0 + th], radius=4,
                             fill=CARD, outline=HAIR, width=1)
-        scene(d, x + 1, y0 + 1, tw - 2, 80)
-        d.text((x + 6, y0 + 86), kicker, font=F_TILE, fill=RED)
+        scene(d, x + 1, y0 + 1, tw - 2, 70)
+        d.text((x + 6, y0 + 74), kicker, font=F_TILE, fill=RED)
         lines = wrap(d, caption, F_TILE2, tw - 12)
-        text_block(d, x + 6, y0 + 102, lines[:2], F_TILE2, INK, 13)
+        text_block(d, x + 6, y0 + 88, lines[:2], F_TILE2, INK, 13)
+        by = y0 + th - 18
+        d.text((x + 6, by + 2), src, font=F_BADGE, fill=MUTED)
+        bw = d.textlength(badge, font=F_BADGE) + 12
+        draw_badge(d, x + tw - 6 - bw, by, badge)
+    return y0 + th
 
 
-def draw_regions(d):
-    y0 = 532
+def draw_regions(d, y0):
     col_w, col_gap = 480, 16
     cols = [REGIONS[:5], REGIONS[5:]]
     ends = []
@@ -407,36 +556,31 @@ def draw_regions(d):
         y = y0
         for ri, (name, items) in enumerate(col):
             color = REGION_COLORS[(ci * 5 + ri) % len(REGION_COLORS)]
-            d.rectangle([x, y, x + col_w, y + 20], fill=color)
-            d.text((x + 8, y + 3), name, font=F_REG, fill=(250, 247, 240))
-            y += 20
+            d.rectangle([x, y, x + col_w, y + 16], fill=color)
+            d.text((x + 8, y + 1), name, font=F_REG, fill=(250, 247, 240))
+            y += 16
             for item in items:
                 lines = wrap(d, item, F_ITEM, col_w - 22)
                 for li, line in enumerate(lines[:2]):
                     prefix = "\u2022  " if li == 0 else "     "
                     d.text((x + 8, y), prefix + line, font=F_ITEM,
                            fill=INK)
-                    y += 16
-            y += 9
+                    y += 13
+            y += 3
         ends.append(y)
     return max(ends)
 
 
-def draw_timeline(d, y):
-    d.rectangle([24, y, 1000, y + 1], fill=HAIR)
-    y += 8
-    parts = []
+def draw_timeline_block(d, x, y, w, h):
+    d.rounded_rectangle([x, y, x + w, y + h], radius=4, fill=CARD,
+                        outline=HAIR, width=1)
+    d.text((x + 10, y + 6), "THE DAY IN TIME", font=F_MAPLBL, fill=RED)
+    yy = y + 24
     for when, what in TIMELINE:
-        parts.append((when, what))
-    x = 24
-    d.text((x, y), "THE DAY IN TIME", font=F_TIME, fill=RED)
-    x += d.textlength("THE DAY IN TIME  ", font=F_TIME)
-    for when, what in parts:
-        d.text((x, y), when + " ", font=F_TIME, fill=INK)
-        x += d.textlength(when + " ", font=F_TIME)
-        d.text((x, y), what, font=F_FOOT, fill=MUTED)
-        x += d.textlength(what, font=F_FOOT) + 18
-    return y + 22
+        d.text((x + 10, yy), when, font=F_TIME, fill=INK)
+        d.text((x + 118, yy), what, font=F_FOOT, fill=MUTED)
+        yy += 12
+    return y + h
 
 
 def draw_footer(d, y):
@@ -458,11 +602,14 @@ def render():
     img = Image.new("RGB", (W, H), PAPER)
     d = ImageDraw.Draw(img)
     draw_masthead(d)
-    draw_leads(d)
-    draw_tiles(d)
-    end_y = draw_regions(d)
-    y = draw_timeline(d, end_y + 6)
-    draw_footer(d, y + 4)
+    y = draw_numbers_bar(d, 115)
+    y = draw_leads(d, y + 8)
+    y = draw_tiles(d, y + 8)
+    y = draw_regions(d, y + 8)
+    draw_map(d, 24, y + 6, 360, 84)
+    draw_timeline_block(d, 400, y + 6, 600, 84)
+    y = draw_date_strip(d, y + 6 + 84 + 4)
+    draw_footer(d, y + 3)
     return img
 
 
